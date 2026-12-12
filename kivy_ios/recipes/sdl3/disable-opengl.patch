@@ -1,5 +1,5 @@
---- SDL3-3.2.8/include/build_config/SDL_build_config_ios.h.orig	2025-06-26 21:36:13
-+++ SDL3-3.2.8/include/build_config/SDL_build_config_ios.h	2025-06-26 21:37:02
+--- SDL3-3.4.20/include/build_config/SDL_build_config_ios.h.orig
++++ SDL3-3.4.20/include/build_config/SDL_build_config_ios.h
 @@ -177,9 +177,9 @@
  
  /* Enable OpenGL ES */
