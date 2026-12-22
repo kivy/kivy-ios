@@ -4,5 +4,6 @@
     "domain_name": "",
     "project_dir": "",
     "version": "1.0.0",
-    "dist_dir": ""
+    "dist_dir": "",
+    "ios_deployment_target": "15.0"
 }

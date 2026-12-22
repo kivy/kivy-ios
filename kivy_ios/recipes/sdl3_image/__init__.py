@@ -2,7 +2,7 @@ import os
 
 import sh
 
-from kivy_ios.toolchain import Recipe, shprint
+from kivy_ios.toolchain import Recipe, shprint, xcodebuild
 
 
 class LibSDL3ImageRecipe(Recipe):
@@ -25,8 +25,8 @@ class LibSDL3ImageRecipe(Recipe):
         else:
             destination = "generic/platform=iOS"
 
-        shprint(
-            sh.xcodebuild, "archive",
+        xcodebuild(
+            "archive",
             "-scheme", "SDL3_image",
             "-project", "Xcode/SDL_image.xcodeproj",
             "-archivePath", f"Xcode/build/Release-{plat.sdk}",

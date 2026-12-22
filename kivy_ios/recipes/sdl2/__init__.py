@@ -1,5 +1,4 @@
-from kivy_ios.toolchain import Recipe, shprint
-import sh
+from kivy_ios.toolchain import Recipe, xcodebuild
 
 
 class LibSDL2Recipe(Recipe):
@@ -21,14 +20,14 @@ class LibSDL2Recipe(Recipe):
 
     def build_platform(self, plat):
         env = plat.get_env()
-        shprint(sh.xcodebuild, self.ctx.concurrent_xcodebuild,
-                "ONLY_ACTIVE_ARCH=NO",
-                "ARCHS={}".format(plat.arch),
-                "CC={}".format(env['CC']),
-                "-sdk", plat.sdk,
-                "-project", "Xcode/SDL/SDL.xcodeproj",
-                "-target", "Static Library-iOS",
-                "-configuration", "Release")
+        xcodebuild(self.ctx.concurrent_xcodebuild,
+                   "ONLY_ACTIVE_ARCH=NO",
+                   "ARCHS={}".format(plat.arch),
+                   "CC={}".format(env['CC']),
+                   "-sdk", plat.sdk,
+                   "-project", "Xcode/SDL/SDL.xcodeproj",
+                   "-target", "Static Library-iOS",
+                   "-configuration", "Release")
 
 
 recipe = LibSDL2Recipe()

@@ -1,6 +1,8 @@
 """Toolchain recipe download output, without network access or Xcode."""
 import io
+import json
 import logging
+from os.path import join
 
 import pytest
 
@@ -8,6 +10,95 @@ from kivy_ios import toolchain
 
 
 URL = "https://example.com/source.zip"
+
+
+def test_ios_deployment_target_defaults_to_15(monkeypatch):
+    monkeypatch.delenv("IPHONEOS_DEPLOYMENT_TARGET", raising=False)
+    assert toolchain.ios_deployment_target() == "15.0"
+
+
+def test_ios_deployment_target_reads_apple_env(monkeypatch):
+    monkeypatch.setenv("IPHONEOS_DEPLOYMENT_TARGET", "16.0")
+    assert toolchain.ios_deployment_target() == "16.0"
+    monkeypatch.setenv("IPHONEOS_DEPLOYMENT_TARGET", " 15.4 ")
+    assert toolchain.ios_deployment_target() == "15.4"
+
+
+@pytest.mark.parametrize("value", ["", "   "])
+def test_ios_deployment_target_blank_env_uses_default(monkeypatch, value):
+    monkeypatch.setenv("IPHONEOS_DEPLOYMENT_TARGET", value)
+    assert toolchain.ios_deployment_target() == "15.0"
+
+
+@pytest.mark.parametrize("value", ["ios15", "15.0.x", "15,0"])
+def test_ios_deployment_target_rejects_invalid(monkeypatch, value):
+    monkeypatch.setenv("IPHONEOS_DEPLOYMENT_TARGET", value)
+    with pytest.raises(ValueError, match="dotted numeric version"):
+        toolchain.ios_deployment_target()
+
+
+def test_ios_deployment_target_accepts_major_only(monkeypatch):
+    monkeypatch.setenv("IPHONEOS_DEPLOYMENT_TARGET", "11")
+    assert toolchain.ios_deployment_target() == "11"
+
+
+def test_xcodebuild_injects_default_deployment_target(monkeypatch):
+    calls = []
+
+    def fake_shprint(command, *args, **kwargs):
+        calls.append((command, args))
+
+    monkeypatch.setattr(toolchain, "shprint", fake_shprint)
+    monkeypatch.setattr(toolchain.sh, "xcodebuild", "xcodebuild")
+    monkeypatch.delenv("IPHONEOS_DEPLOYMENT_TARGET", raising=False)
+    toolchain.xcodebuild("ONLY_ACTIVE_ARCH=NO", "-sdk", "iphoneos")
+    assert calls == [
+        ("xcodebuild", ("IPHONEOS_DEPLOYMENT_TARGET=15.0",
+                        "ONLY_ACTIVE_ARCH=NO", "-sdk", "iphoneos")),
+    ]
+
+
+def test_xcodebuild_injects_resolved_deployment_target(monkeypatch):
+    calls = []
+
+    def fake_shprint(command, *args, **kwargs):
+        calls.append((command, args))
+
+    monkeypatch.setattr(toolchain, "shprint", fake_shprint)
+    monkeypatch.setattr(toolchain.sh, "xcodebuild", "xcodebuild")
+    monkeypatch.setenv("IPHONEOS_DEPLOYMENT_TARGET", "16.0")
+    toolchain.xcodebuild("ONLY_ACTIVE_ARCH=NO", "-sdk", "iphoneos")
+    assert calls == [
+        ("xcodebuild", ("IPHONEOS_DEPLOYMENT_TARGET=16.0",
+                        "ONLY_ACTIVE_ARCH=NO", "-sdk", "iphoneos")),
+    ]
+
+
+def test_platform_version_min_follows_deployment_target(monkeypatch):
+    monkeypatch.setenv("IPHONEOS_DEPLOYMENT_TARGET", "16.0")
+    ios = toolchain.iPhoneOSPlatform(None)
+    simulator = toolchain.iPhoneSimulatorPlatform(None)
+    macos = toolchain.macOSPlatform(None)
+    assert ios.version_min == "-miphoneos-version-min=16.0"
+    assert simulator.version_min == "-miphonesimulator-version-min=16.0"
+    assert macos.version_min == "-mmacosx-version-min=10.9"
+
+
+def test_xcode_template_uses_cookiecutter_deployment_target():
+    template = join(
+        toolchain.curdir, "tools", "templates",
+        "{{ cookiecutter.project_name }}-ios",
+        "{{ cookiecutter.project_name }}.xcodeproj",
+        "project.pbxproj")
+    with open(template) as fd:
+        text = fd.read()
+    assignment = (
+        "IPHONEOS_DEPLOYMENT_TARGET = "
+        "{{ cookiecutter.ios_deployment_target }};")
+    assert text.count(assignment) == 2
+    with open(join(toolchain.curdir, "tools", "templates",
+                   "cookiecutter.json")) as fd:
+        assert json.load(fd)["ios_deployment_target"] == "15.0"
 
 
 class DownloadStream(io.StringIO):

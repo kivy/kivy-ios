@@ -2,7 +2,7 @@ import os
 
 import sh
 
-from kivy_ios.toolchain import Recipe, shprint
+from kivy_ios.toolchain import Recipe, shprint, xcodebuild
 
 
 class LibSDL3MixerRecipe(Recipe):
@@ -23,8 +23,8 @@ class LibSDL3MixerRecipe(Recipe):
         else:
             destination = "generic/platform=iOS"
 
-        shprint(
-            sh.xcodebuild, "archive",
+        xcodebuild(
+            "archive",
             "-scheme", "SDL3_mixer",
             "-project", "Xcode/SDL_mixer.xcodeproj",
             "-archivePath", f"Xcode/build/Release-{plat.sdk}",

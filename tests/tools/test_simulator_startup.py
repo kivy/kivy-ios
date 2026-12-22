@@ -6,6 +6,7 @@ from pathlib import Path
 import plistlib
 import subprocess
 import sys
+import threading
 import time
 from types import SimpleNamespace
 
@@ -22,13 +23,13 @@ def udid(number):
     return "00000000-0000-0000-0000-{:012d}".format(number)
 
 
-def inventories():
+def inventories(versions=("14.0", "17.9", "17.10", "18.5", "19.0"), unavailable=("19.0",)):
     runtimes = {"runtimes": []}
     devices = {"devices": {}}
-    for index, version in enumerate(("14.0", "17.9", "17.10", "18.5", "19.0")):
+    for index, version in enumerate(versions):
         identifier = "com.apple.CoreSimulator.SimRuntime.iOS-" + version.replace(".", "-")
         runtimes["runtimes"].append({"identifier": identifier, "version": version,
-                                     "isAvailable": version != "19.0"})
+                                     "isAvailable": version not in unavailable})
         devices["devices"][identifier] = [{
             "name": "iPhone Z", "udid": udid(index), "isAvailable": True,
             "deviceTypeIdentifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-16",
@@ -80,6 +81,199 @@ def test_selector_rejects_missing_candidates(excluded):
         device.pop("deviceTypeIdentifier")
     with pytest.raises(smoke.SmokeError, match="No compatible available iPhone"):
         smoke.select_simulator(devices, runtimes, minimum)
+
+
+def test_selector_pins_ios_27_even_when_newer_exists():
+    devices, runtimes = inventories(("18.5", "27.0", "27.2", "28.0"), unavailable=())
+    selected = smoke.select_simulator(devices, runtimes, "15.0", major=27)
+    assert selected["runtime_version"] == "27.2"
+    assert selected["udid"] == udid(2)
+    devices["devices"][runtimes["runtimes"][2]["identifier"]][0]["isAvailable"] = False
+    selected = smoke.select_simulator(devices, runtimes, "15.0", major=27)
+    assert selected["runtime_version"] == "27.0"
+    assert selected["udid"] == udid(1)
+
+
+def test_log_prints_on_stdout(capsys):
+    smoke.log("visible-on-console")
+    captured = capsys.readouterr()
+    assert "visible-on-console" in captured.out
+    assert captured.err == ""
+
+
+def test_launch_app_on_console_uses_simctl_console(tmp_path, monkeypatch):
+    seen = []
+    got = threading.Event()
+
+    def capture(message):
+        seen.append(message)
+        if "hello-console" in message:
+            got.set()
+
+    monkeypatch.setattr(smoke, "log", capture)
+
+    def fake_tee(command, logfile, prefix, watch=None, report_exit=False):
+        assert command[:3] == ["xcrun", "simctl", "launch"]
+        assert "--console" in command
+        assert command[-2:] == ["-NSDocumentRevisionsDebugMode", "YES"]
+        assert report_exit is True
+        logfile.write_text("console-copy\n", encoding="utf-8")
+        capture("console: hello-console")
+        got.set()
+        return lambda: None
+
+    monkeypatch.setattr(smoke, "start_tee_process", fake_tee)
+    stop = smoke.launch_app_on_console(
+        "UDID", "org.kivy.startupsmoke",
+        ["-NSDocumentRevisionsDebugMode", "YES"], tmp_path / "console.log")
+    assert got.wait(1), seen
+    stop()
+
+
+def test_status_set_logs_new_step_once(monkeypatch):
+    lines = []
+    monkeypatch.setattr(smoke, "log", lines.append)
+    status = smoke.Status(clock=lambda: 1)
+    status.set("xcodebuild")
+    status.set("xcodebuild")
+    status.set("install")
+    assert lines == ["status: xcodebuild", "status: install"]
+    assert "install" in status.line()
+
+
+def test_report_until_done_logs_while_worker_runs(monkeypatch):
+    lines = []
+    monkeypatch.setattr(smoke, "log", lines.append)
+    status = smoke.Status()
+    ready = threading.Event()
+    finish = threading.Event()
+
+    def work():
+        status.set("waiting")
+        ready.set()
+        finish.wait(2)
+
+    worker = threading.Thread(target=work)
+    worker.start()
+    assert ready.wait(2)
+    joins = []
+
+    def fake_join(timeout=None):
+        joins.append(timeout)
+        if len(joins) >= 2:
+            finish.set()
+        worker.join(0.05)
+
+    smoke.report_until_done(worker, status, interval=5, join=fake_join)
+    assert any("waiting" in line for line in lines)
+    assert not worker.is_alive()
+    assert joins[0] == 5
+
+
+def test_app_log_stream_echoes_process_output(tmp_path, monkeypatch):
+    seen = []
+    got = threading.Event()
+
+    def capture(message):
+        seen.append(message)
+        if "hello-from-app" in message:
+            got.set()
+
+    monkeypatch.setattr(smoke, "log", capture)
+    command = [
+        sys.executable, "-u", "-c",
+        "print('hello-from-app', flush=True); import time; time.sleep(30)",
+    ]
+    stop = smoke.start_app_log_stream(
+        "UDID", "startupsmoke", tmp_path, command=command, follow_stdio=False)
+    try:
+        assert got.wait(5), seen
+    finally:
+        stop()
+    assert "hello-from-app" in (tmp_path / "unified.log").read_text()
+
+
+def test_app_log_stream_follows_stdio_files(tmp_path, monkeypatch):
+    got = threading.Event()
+
+    def capture(message):
+        if "from-stderr" in message:
+            got.set()
+
+    monkeypatch.setattr(smoke, "log", capture)
+    command = [sys.executable, "-c", "import time; time.sleep(30)"]
+    stop = smoke.start_app_log_stream(
+        "UDID", "startupsmoke", tmp_path, command=command, follow_stdio=True)
+    try:
+        (tmp_path / "stdout.log").write_text("from-stdout\n", encoding="utf-8")
+        (tmp_path / "stderr.log").write_text("from-stderr\n", encoding="utf-8")
+        assert got.wait(5)
+    finally:
+        stop()
+
+
+def test_toolchain_command_prefers_path(monkeypatch, tmp_path):
+    binary = tmp_path / "toolchain"
+    binary.write_text("")
+    monkeypatch.setattr(smoke.shutil, "which", lambda name: str(binary) if name == "toolchain" else None)
+    assert smoke.toolchain_command() == [str(binary)]
+
+
+def test_toolchain_command_falls_back_to_checkout_script(monkeypatch):
+    monkeypatch.setattr(smoke.shutil, "which", lambda name: None)
+    assert smoke.toolchain_command() == [sys.executable, str(ROOT / "toolchain.py")]
+
+
+def test_toolchain_command_requires_script_when_missing(monkeypatch, tmp_path):
+    monkeypatch.setattr(smoke.shutil, "which", lambda name: None)
+    monkeypatch.setattr(smoke, "ROOT", tmp_path)
+    with pytest.raises(smoke.SmokeError, match="not on PATH"):
+        smoke.toolchain_command()
+
+
+def test_selector_rejects_missing_ios_27():
+    devices, runtimes = inventories(("18.5", "27.0", "28.0"), unavailable=("27.0",))
+    with pytest.raises(smoke.SmokeError, match="iOS 27.x"):
+        smoke.select_simulator(devices, runtimes, "15.0", major=27)
+
+
+def test_wait_for_result_aborts_on_uiscene_log(tmp_path, valid_result):
+    _, request = valid_result
+    watch = smoke.LineWatch()
+    watch.observe(
+        "failure in ... Application failed to launch: UIScene life cycle is required"
+    )
+    clock = Clock()
+    with pytest.raises(smoke.SmokeError, match="UIScene life cycle is required"):
+        smoke.wait_for_result(
+            tmp_path / "result.json", request, 60, tmp_path, clock, clock.sleep,
+            watch=watch)
+    assert clock.now == 0
+
+
+def test_wait_for_result_aborts_when_console_exits_without_result(tmp_path, valid_result):
+    _, request = valid_result
+    watch = smoke.LineWatch()
+    watch.mark_exited(0)
+    clock = Clock()
+    with pytest.raises(smoke.SmokeError, match="exited before a result"):
+        smoke.wait_for_result(
+            tmp_path / "result.json", request, 60, tmp_path, clock, clock.sleep,
+            watch=watch)
+    assert clock.now == 0
+
+
+def test_wait_for_result_still_passes_if_result_beats_console_exit(
+        tmp_path, valid_result):
+    result, request = valid_result
+    smoke.atomic_json(tmp_path / "result.json", result)
+    watch = smoke.LineWatch()
+    watch.mark_exited(0)
+    clock = Clock()
+    assert smoke.wait_for_result(
+        tmp_path / "result.json", request, 60, tmp_path, clock, clock.sleep,
+        watch=watch) == result
+    assert clock.now == 0
 
 
 @pytest.fixture
@@ -227,7 +421,10 @@ def test_terminate_allows_only_documented_not_running_error(tmp_path, monkeypatc
 def test_simulator_timeout_captures_diagnostics_before_cleanup(tmp_path, monkeypatch, operation):
     source = tmp_path / "source"
     source.mkdir()
+    (source / "toolchain.py").write_text("")
     monkeypatch.setattr(smoke, "ROOT", source)
+    monkeypatch.setattr(smoke, "start_app_log_stream", lambda *args, **kwargs: lambda: None)
+    monkeypatch.setattr(smoke, "launch_app_on_console", lambda *args, **kwargs: lambda: None)
     monkeypatch.setattr(smoke.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(smoke.platform, "machine", lambda: "arm64")
     devices, runtimes = inventories()

@@ -8,6 +8,7 @@ This tool intend to replace all the previous tools/ in shell script.
 
 import argparse
 import platform
+import re
 import sys
 from sys import stdout
 from os.path import join, dirname, realpath, exists, isdir, basename
@@ -49,6 +50,21 @@ sh_logging.setLevel(logging.WARNING)
 
 logger = logging.getLogger(__name__)
 
+# Xcode 27 rejects IPHONEOS_DEPLOYMENT_TARGET below 15.0. Override with
+# the same environment variable Apple uses for clang/xcodebuild.
+DEFAULT_IOS_DEPLOYMENT_TARGET = "15.0"
+
+
+def ios_deployment_target():
+    value = environ.get("IPHONEOS_DEPLOYMENT_TARGET", "").strip()
+    if not value:
+        return DEFAULT_IOS_DEPLOYMENT_TARGET
+    if not re.fullmatch(r"\d+(?:\.\d+)*", value):
+        raise ValueError(
+            "IPHONEOS_DEPLOYMENT_TARGET must be a dotted numeric version, got {!r}".format(
+                value))
+    return value
+
 
 def shprint(command, *args, **kwargs):
     kwargs["_iter"] = True
@@ -60,6 +76,16 @@ def shprint(command, *args, **kwargs):
         # strip only last CR:
         line_str = "\n".join(line.encode("ascii", "replace").decode().splitlines())
         logger.debug(line_str)
+
+
+def xcodebuild(*args, **kwargs):
+    """Run xcodebuild with the resolved iOS deployment target."""
+    shprint(
+        sh.xcodebuild,
+        "IPHONEOS_DEPLOYMENT_TARGET={}".format(ios_deployment_target()),
+        *args,
+        **kwargs,
+    )
 
 
 def cache_execution(f):
@@ -256,6 +282,8 @@ class GenericPlatform:
         env["CXX"] = self._cxxsh.name
         env["AR"] = sh.xcrun("-find", "-sdk", self.sdk, "ar").strip()
         env["LD"] = sh.xcrun("-find", "-sdk", self.sdk, "ld").strip()
+        if self.sdk in ("iphoneos", "iphonesimulator"):
+            env["IPHONEOS_DEPLOYMENT_TARGET"] = ios_deployment_target()
         env["OTHER_CFLAGS"] = " ".join(include_dirs)
         env["OTHER_LDFLAGS"] = " ".join([f"-L{d}" for d in self.lib_dirs])
         env["CFLAGS"] = " ".join([
@@ -275,12 +303,18 @@ class GenericPlatform:
 
 class iPhoneSimulatorPlatform(GenericPlatform):
     sdk = "iphonesimulator"
-    version_min = "-miphonesimulator-version-min=9.0"
+
+    @property
+    def version_min(self):
+        return "-miphonesimulator-version-min={}".format(ios_deployment_target())
 
 
 class iPhoneOSPlatform(GenericPlatform):
     sdk = "iphoneos"
-    version_min = "-miphoneos-version-min=9.0"
+
+    @property
+    def version_min(self):
+        return "-miphoneos-version-min={}".format(ios_deployment_target())
 
 
 class macOSPlatform(GenericPlatform):
@@ -1617,6 +1651,7 @@ pip           Install a pip dependency into the distribution
             "project_dir": realpath(args.directory),
             "version": "1.0.0",
             "dist_dir": ctx.dist_dir,
+            "ios_deployment_target": ios_deployment_target(),
         }
         cookiecutter(template_dir, no_input=True, extra_context=context)
         filename = join(
