@@ -253,7 +253,11 @@
 				GCC_VERSION = com.apple.compilers.llvm.clang.1_0;
 				HEADER_SEARCH_PATHS = (
 					"{{ cookiecutter.dist_dir }}/root/python3/include/python3.11/**",
+{%- if cookiecutter.window_backend == "sdl3" %}
+					"{{ cookiecutter.dist_dir }}/include/common/sdl3",
+{%- else %}
 					"{{ cookiecutter.dist_dir }}/include/common/sdl2",
+{%- endif %}
 				);
 				INFOPLIST_FILE = "{{ cookiecutter.project_name }}-Info.plist";
 				IPHONEOS_DEPLOYMENT_TARGET = {{ cookiecutter.ios_deployment_target }};
@@ -289,7 +293,11 @@
 				GCC_VERSION = com.apple.compilers.llvm.clang.1_0;
 				HEADER_SEARCH_PATHS = (
 					"{{ cookiecutter.dist_dir }}/root/python3/include/python3.11/**",
+{%- if cookiecutter.window_backend == "sdl3" %}
+					"{{ cookiecutter.dist_dir }}/include/common/sdl3",
+{%- else %}
 					"{{ cookiecutter.dist_dir }}/include/common/sdl2",
+{%- endif %}
 				);
 				INFOPLIST_FILE = "{{ cookiecutter.project_name }}-Info.plist";
 				IPHONEOS_DEPLOYMENT_TARGET = {{ cookiecutter.ios_deployment_target }};

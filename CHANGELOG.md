@@ -1,5 +1,31 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Embed ANGLE's `libEGL` / `libGLESv2` xcframeworks in the app so Kivy 3's
+  GL backend can load them at runtime.
+- The Kivy recipe links `libc++`. Kivy 3's C++ providers need it, and SDL3
+  projects no longer pick it up from `sdl2_mixer`.
+- Bump SDL3_mixer to 3.2.6 so Kivy 3's `audio_sdl3` can use the `MIX_*` API
+  instead of the SDL2-era `Mix_*` names from the previous git snapshot.
+- The Kivy recipe installs `pygments` and `docutils` into the iOS dist
+  (`python_depends`) so CodeInput and RstDocument work without a manual
+  `toolchain pip3`.
+- Install `packaging` and `setuptools==84.2.1` on hostpython when building the
+  Kivy recipe, so `toolchain build kivy==master` can run Kivy 3's `setup.py`
+  (PEP 639 `license = "MIT"`) without a manual pip into `dist/hostpython3`.
+  iOS `CC`/`CXX` wrappers still send Python extension links through
+  `tools/liblink`, which that setuptools generation no longer uses via
+  `LDSHARED`.
+- When the built dist uses SDL3, `toolchain create` generates an SDL3 UIScene
+  launch path (`SDL_MAIN_HANDLED`, `SDL_RunApp`, `SDLUIKitSceneDelegate`,
+  `KIVY_WINDOW=sdl3` / `KIVY_GL_BACKEND=angle`). Kivy 2.3.x / SDL2 projects are
+  unchanged and still abort on iOS 27 until the SDL2 window provider ships its
+  own UIScene ([\#1010](https://github.com/kivy/kivy-ios/issues/1010)).
+  Recreate existing `*-ios` Xcode projects to pick up the template.
+
 ## [v2025.05.17](https://github.com/kivy/kivy-ios/tree/v2025.05.17)
 
 [Full Changelog](https://github.com/kivy/kivy-ios/compare/v2024.03.17...v2025.05.17)

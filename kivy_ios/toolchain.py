@@ -78,6 +78,60 @@ def shprint(command, *args, **kwargs):
         logger.debug(line_str)
 
 
+def _compiled_kivy_window_backends(site_packages_dir):
+    if not site_packages_dir:
+        return ()
+    window_dir = join(site_packages_dir, "kivy", "core", "window")
+    if not isdir(window_dir):
+        return ()
+    names = listdir(window_dir)
+    return tuple(
+        backend for backend in ("sdl2", "sdl3")
+        if any(
+            "_window_{}".format(backend) in name and name.endswith(".so")
+            for name in names
+        )
+    )
+
+
+def window_backend_from_dist(dist_dir, site_packages_dir=None):
+    """Pick sdl2/sdl3 from what is in dist, not by downloading Kivy again."""
+    headers = {
+        "sdl2": join(dist_dir, "include", "common", "sdl2", "SDL_main.h"),
+        "sdl3": join(dist_dir, "include", "common", "sdl3", "SDL3", "SDL_main.h"),
+    }
+    present = tuple(backend for backend, path in headers.items() if exists(path))
+    kivy = _compiled_kivy_window_backends(site_packages_dir)
+
+    if len(kivy) > 1:
+        raise ValueError(
+            "dist has both window_sdl2 and window_sdl3; "
+            "rebuild Kivy with a single window provider")
+    if kivy:
+        backend = kivy[0]
+        if backend not in present:
+            label = backend.upper()
+            raise FileNotFoundError(
+                "Kivy {} window provider is built, but {} headers are "
+                "missing: {}".format(label, label, headers[backend]))
+        return backend
+    if len(present) > 1:
+        raise ValueError(
+            "dist has both SDL2 and SDL3 headers; build Kivy so the window "
+            "provider can be detected")
+    if present:
+        return present[0]
+    raise FileNotFoundError(
+        "No SDL headers in dist (looked for {} and {})".format(
+            headers["sdl2"], headers["sdl3"]))
+
+
+def window_backend_from_ctx(ctx):
+    ensure_recipes_loaded(ctx)
+    site = ctx.site_packages_dir if hasattr(ctx, "site_packages_dir") else None
+    return window_backend_from_dist(ctx.dist_dir, site)
+
+
 def xcodebuild(*args, **kwargs):
     """Run xcodebuild with the resolved iOS deployment target."""
     shprint(
@@ -86,6 +140,31 @@ def xcodebuild(*args, **kwargs):
         *args,
         **kwargs,
     )
+
+
+def compiler_wrapper_script(compiler_cmd, so_linker=None):
+    """Shell used as CC/CXX for one platform.
+
+    setuptools 74+ links C/C++ extensions with CC/CXX instead of LDSHARED.
+    iOS still needs ``tools/liblink`` (relocatable ``.o``, not a real ``.so``).
+    """
+    lines = ["#!/bin/sh"]
+    if so_linker:
+        lines.extend([
+            "prev=",
+            "out=",
+            'for arg in "$@"; do',
+            '  if [ "$prev" = "-o" ]; then',
+            '    out="$arg"',
+            "  fi",
+            "  prev=$arg",
+            "done",
+            'case "$out" in',
+            '  *.so|*.so.*) exec "{}" "$@" ;;'.format(so_linker),
+            "esac",
+        ])
+    lines.append('{} "$@"'.format(compiler_cmd))
+    return "\n".join(lines) + "\n"
 
 
 def cache_execution(f):
@@ -261,20 +340,21 @@ class GenericPlatform:
             self._cxxsh = noicctempfile()
             sh.chmod("+x", self._ccsh.name)
             sh.chmod("+x", self._cxxsh.name)
-            self._ccsh.write(b'#!/bin/sh\n')
-            self._cxxsh.write(b'#!/bin/sh\n')
+            so_linker = None
+            if self.sdk in ("iphoneos", "iphonesimulator"):
+                so_linker = join(self.ctx.root_dir, "tools", "liblink")
             if ccache:
                 logger.info("CC and CXX will use ccache")
-                self._ccsh.write(
-                    (ccache + ' ' + cc + ' "$@"\n').encode("utf8"))
-                self._cxxsh.write(
-                    (ccache + ' ' + cxx + ' "$@"\n').encode("utf8"))
+                cc_cmd = ccache + " " + cc
+                cxx_cmd = ccache + " " + cxx
             else:
                 logger.info("CC and CXX will not use ccache")
-                self._ccsh.write(
-                    (cc + ' "$@"\n').encode("utf8"))
-                self._cxxsh.write(
-                    (cxx + ' "$@"\n').encode("utf8"))
+                cc_cmd = cc
+                cxx_cmd = cxx
+            self._ccsh.write(
+                compiler_wrapper_script(cc_cmd, so_linker).encode("utf8"))
+            self._cxxsh.write(
+                compiler_wrapper_script(cxx_cmd, so_linker).encode("utf8"))
             self._ccsh.flush()
             self._cxxsh.flush()
 
@@ -1644,6 +1724,12 @@ pip           Install a pip dependency into the distribution
             sys.exit(1)
 
         template_dir = join(curdir, "tools", "templates")
+        try:
+            window_backend = window_backend_from_ctx(ctx)
+        except (FileNotFoundError, ValueError) as exc:
+            logger.error(str(exc))
+            sys.exit(1)
+
         context = {
             "title": args.name,
             "project_name": args.name.lower(),
@@ -1652,6 +1738,7 @@ pip           Install a pip dependency into the distribution
             "version": "1.0.0",
             "dist_dir": ctx.dist_dir,
             "ios_deployment_target": ios_deployment_target(),
+            "window_backend": window_backend,
         }
         cookiecutter(template_dir, no_input=True, extra_context=context)
         filename = join(

@@ -12,13 +12,17 @@ python3 tests/test_startup/run_ios27.py
 
 `run_ios27.py` uses `toolchain` when it is on `PATH`, otherwise `python3 toolchain.py` from this checkout.
 
-This uses `toolchain create` to package `tests/test_startup` with kivy-ios,
-builds the generated Xcode project, and launches it on an iOS 27.x simulator.
-A UIScene lifecycle crash at launch fails the test. Artifacts go to
-`build/ios27-startup/`. Progress prints on the console (stdout): a worker
-thread runs the smoke steps, the main thread prints a status heartbeat,
-`simctl launch --console` tees the app's terminal output as `console:` lines,
-and unified logs (NSLog) appear as `app:` lines.
+This packages Kivy's `examples/demo/showcase` from the built kivy recipe
+(the same Clock/window probe as CI, plus the showcase UI). The Kivy recipe
+installs `pygments` and `docutils` (`python_depends`) so CodeInput and
+RstDocument work. After the first launch passes, the app stays open for
+**two minutes** so you can try the UI; then the runner closes it and runs
+the second launch (`-NSDocumentRevisionsDebugMode YES`). Pass
+`--hold-seconds 0` to skip the pause. Artifacts go to `build/ios27-startup/`.
+A UIScene lifecycle crash at launch fails the test. Progress prints on the
+console (stdout): a worker thread runs the smoke steps, the main thread
+prints a status heartbeat, `simctl launch --console` tees the app's terminal
+output as `console:` lines, and unified logs (NSLog) appear as `app:` lines.
 
 ## CI / newest-runtime smoke
 

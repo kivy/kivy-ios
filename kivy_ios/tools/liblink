@@ -27,7 +27,7 @@ while i < len(sys.argv):
         libs.append(opt)
         continue
 
-    if opt in ("-r", "-pipe", "-no-cpp-precomp"):
+    if opt in ("-r", "-pipe", "-no-cpp-precomp", "-bundle"):
         continue
 
     if opt in ("--sysroot", "-isysroot", "-framework", "-undefined",

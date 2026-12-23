@@ -2,7 +2,11 @@
 import io
 import json
 import logging
+import os
+import subprocess
+import sys
 from os.path import join
+from pathlib import Path
 
 import pytest
 
@@ -84,6 +88,103 @@ def test_platform_version_min_follows_deployment_target(monkeypatch):
     assert macos.version_min == "-mmacosx-version-min=10.9"
 
 
+def test_compiler_wrapper_redirects_shared_object_to_liblink(tmp_path):
+    liblink = tmp_path / "liblink"
+    liblink.write_text('#!/bin/sh\necho LIBLINK "$@"\n')
+    liblink.chmod(0o755)
+    compiler = tmp_path / "clang"
+    compiler.write_text('#!/bin/sh\necho CLANG "$@"\n')
+    compiler.chmod(0o755)
+    wrap = tmp_path / "cc"
+    wrap.write_text(toolchain.compiler_wrapper_script(str(compiler), str(liblink)))
+    wrap.chmod(0o755)
+
+    so = subprocess.check_output(
+        [str(wrap), "-c", "a.c", "-o", "mod.cpython-311-darwin.so"], text=True)
+    obj = subprocess.check_output(
+        [str(wrap), "-c", "a.c", "-o", "a.o"], text=True)
+    assert so.startswith("LIBLINK")
+    assert obj.startswith("CLANG")
+
+
+def test_liblink_ignores_cc_as_linker_flags(tmp_path):
+    obj = tmp_path / "a.o"
+    obj.write_bytes(b"")
+    fake_ld = tmp_path / "ld"
+    fake_ld.write_text(
+        '#!/bin/sh\n'
+        'prev=\n'
+        'for arg in "$@"; do\n'
+        '  if [ "$prev" = "-o" ]; then : > "$arg"; fi\n'
+        '  prev=$arg\n'
+        'done\n'
+    )
+    fake_ld.chmod(0o755)
+    out = tmp_path / "mod.so"
+    env = os.environ.copy()
+    env["ARM_LD"] = str(fake_ld)
+    env["ARCH"] = "arm64"
+    env["PLATFORM_SDK"] = "iphoneos"
+    liblink = join(toolchain.curdir, "tools", "liblink")
+    subprocess.check_call(
+        [sys.executable, liblink, "-bundle", "-undefined", "dynamic_lookup",
+         "-o", str(out), str(obj)],
+        env=env,
+    )
+    assert out.exists()
+    assert Path(str(out) + ".o").exists()
+
+
+def test_compiler_wrapper_without_liblink_always_runs_compiler(tmp_path):
+    compiler = tmp_path / "clang"
+    compiler.write_text('#!/bin/sh\necho CLANG "$@"\n')
+    compiler.chmod(0o755)
+    wrap = tmp_path / "cc"
+    wrap.write_text(toolchain.compiler_wrapper_script(str(compiler)))
+    wrap.chmod(0o755)
+
+    out = subprocess.check_output(
+        [str(wrap), "-c", "a.c", "-o", "mod.so"], text=True)
+    assert out.startswith("CLANG")
+
+
+def test_angle_recipe_embeds_egl_glesv2():
+    from kivy_ios.recipes.angle import recipe
+
+    assert recipe.embed_xcframeworks == ["libEGL", "libGLESv2"]
+
+
+def test_sdl3_mixer_recipe_uses_mix_api_release():
+    from kivy_ios.recipes.sdl3_mixer import recipe
+
+    assert recipe.version == "3.2.6"
+    assert "release-{version}/SDL3_mixer-{version}.tar.gz" in recipe.url
+
+
+def test_kivy_recipe_installs_packaging_on_hostpython():
+    from kivy_ios.recipes.kivy import recipe
+    from kivy_ios.toolchain import CythonRecipe
+
+    assert "packaging" in recipe.hostpython_prerequisites
+    assert "setuptools==84.2.1" in recipe.hostpython_prerequisites
+    assert "Cython==3.0.11" in recipe.hostpython_prerequisites
+    assert "packaging" not in CythonRecipe.hostpython_prerequisites
+    assert "setuptools==84.2.1" not in CythonRecipe.hostpython_prerequisites
+
+
+def test_kivy_recipe_python_depends_include_codeinput_and_rst():
+    from kivy_ios.recipes.kivy import recipe
+
+    assert "pygments" in recipe.python_depends
+    assert "docutils" in recipe.python_depends
+
+
+def test_kivy_recipe_links_libcxx():
+    from kivy_ios.recipes.kivy import recipe
+
+    assert "libc++" in recipe.pbx_libraries
+
+
 def test_xcode_template_uses_cookiecutter_deployment_target():
     template = join(
         toolchain.curdir, "tools", "templates",
@@ -98,7 +199,134 @@ def test_xcode_template_uses_cookiecutter_deployment_target():
     assert text.count(assignment) == 2
     with open(join(toolchain.curdir, "tools", "templates",
                    "cookiecutter.json")) as fd:
-        assert json.load(fd)["ios_deployment_target"] == "15.0"
+        defaults = json.load(fd)
+    assert defaults["ios_deployment_target"] == "15.0"
+    assert defaults["window_backend"] == "sdl2"
+
+
+def _render_xcode_template(tmp_path, window_backend):
+    from cookiecutter.main import cookiecutter
+
+    logging.getLogger("cookiecutter").setLevel(logging.WARNING)
+    output = cookiecutter(
+        join(toolchain.curdir, "tools", "templates"),
+        no_input=True,
+        output_dir=str(tmp_path),
+        extra_context={
+            "title": "Demo",
+            "project_name": "demo",
+            "domain_name": "org.kivy.demo",
+            "project_dir": "/app",
+            "version": "1.0.0",
+            "dist_dir": "/dist",
+            "ios_deployment_target": "15.0",
+            "window_backend": window_backend,
+        },
+    )
+    return Path(output)
+
+
+def test_sdl2_template_keeps_current_launch_path(tmp_path):
+    project = _render_xcode_template(tmp_path, "sdl2")
+    main = (project / "main.m").read_text()
+    plist = (project / "demo-Info.plist").read_text()
+    pbxproj = (project / "demo.xcodeproj" / "project.pbxproj").read_text()
+    assert "return SDL_RunApp" not in main
+    assert "#define SDL_MAIN_HANDLED" not in main
+    assert "include/common/sdl2/SDL_main.h" in main
+    assert "KIVY_WINDOW=sdl2" in main
+    assert "return kivy_main" in main
+    assert "SDLUIKitSceneDelegate" not in plist
+    assert "UIApplicationSceneManifest" not in plist
+    assert "include/common/sdl2" in pbxproj
+    assert "include/common/sdl3" not in pbxproj
+
+
+def test_sdl3_template_uses_sdl3_uiscene_launch(tmp_path):
+    project = _render_xcode_template(tmp_path, "sdl3")
+    main = (project / "main.m").read_text()
+    plist = (project / "demo-Info.plist").read_text()
+    pbxproj = (project / "demo.xcodeproj" / "project.pbxproj").read_text()
+    assert "#define SDL_MAIN_HANDLED" in main
+    assert "return SDL_RunApp" in main
+    assert "include/common/sdl3/SDL3/SDL_main.h" in main
+    assert "KIVY_WINDOW=sdl3" in main
+    assert "KIVY_GL_BACKEND=angle" in main
+    assert "KIVY_AUDIO=avplayer" in main
+    assert "KivyIOSSceneDelegate" not in main
+    assert "SDLUIKitSceneDelegate" in plist
+    assert "UIApplicationSceneManifest" in plist
+    assert "include/common/sdl3" in pbxproj
+    assert "include/common/sdl2" not in pbxproj
+
+
+def _write(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("/* test */\n")
+
+
+def test_window_backend_from_dist_sdl2_headers_only(tmp_path):
+    _write(tmp_path / "include" / "common" / "sdl2" / "SDL_main.h")
+    assert toolchain.window_backend_from_dist(str(tmp_path)) == "sdl2"
+
+
+def test_window_backend_from_dist_sdl3_headers_only(tmp_path):
+    _write(tmp_path / "include" / "common" / "sdl3" / "SDL3" / "SDL_main.h")
+    assert toolchain.window_backend_from_dist(str(tmp_path)) == "sdl3"
+
+
+def test_window_backend_from_dist_prefers_kivy_sdl3_when_both_headers(tmp_path):
+    _write(tmp_path / "include" / "common" / "sdl2" / "SDL_main.h")
+    _write(tmp_path / "include" / "common" / "sdl3" / "SDL3" / "SDL_main.h")
+    site = tmp_path / "site"
+    _write(site / "kivy" / "core" / "window" / "_window_sdl3.cpython-311-darwin.so")
+    assert toolchain.window_backend_from_dist(str(tmp_path), str(site)) == "sdl3"
+
+
+def test_window_backend_from_dist_prefers_kivy_sdl2_when_both_headers(tmp_path):
+    _write(tmp_path / "include" / "common" / "sdl2" / "SDL_main.h")
+    _write(tmp_path / "include" / "common" / "sdl3" / "SDL3" / "SDL_main.h")
+    site = tmp_path / "site"
+    _write(site / "kivy" / "core" / "window" / "_window_sdl2.cpython-311-darwin.so")
+    assert toolchain.window_backend_from_dist(str(tmp_path), str(site)) == "sdl2"
+
+
+def test_window_backend_from_dist_ignores_uncompiled_sdl2_module(tmp_path):
+    _write(tmp_path / "include" / "common" / "sdl2" / "SDL_main.h")
+    _write(tmp_path / "include" / "common" / "sdl3" / "SDL3" / "SDL_main.h")
+    site = tmp_path / "site"
+    _write(site / "kivy" / "core" / "window" / "window_sdl2.py")
+    _write(site / "kivy" / "core" / "window" / "_window_sdl3.cpython-311-darwin.so")
+    assert toolchain.window_backend_from_dist(str(tmp_path), str(site)) == "sdl3"
+
+
+def test_window_backend_from_dist_both_kivy_providers(tmp_path):
+    _write(tmp_path / "include" / "common" / "sdl2" / "SDL_main.h")
+    _write(tmp_path / "include" / "common" / "sdl3" / "SDL3" / "SDL_main.h")
+    site = tmp_path / "site"
+    _write(site / "kivy" / "core" / "window" / "_window_sdl2.so")
+    _write(site / "kivy" / "core" / "window" / "_window_sdl3.so")
+    with pytest.raises(ValueError, match="both window_sdl2 and window_sdl3"):
+        toolchain.window_backend_from_dist(str(tmp_path), str(site))
+
+
+def test_window_backend_from_dist_sdl3_kivy_missing_headers(tmp_path):
+    site = tmp_path / "site"
+    _write(site / "kivy" / "core" / "window" / "_window_sdl3.so")
+    with pytest.raises(FileNotFoundError, match="SDL3 headers"):
+        toolchain.window_backend_from_dist(str(tmp_path), str(site))
+
+
+def test_window_backend_from_dist_both_headers_without_kivy(tmp_path):
+    _write(tmp_path / "include" / "common" / "sdl2" / "SDL_main.h")
+    _write(tmp_path / "include" / "common" / "sdl3" / "SDL3" / "SDL_main.h")
+    with pytest.raises(ValueError, match="both SDL2 and SDL3"):
+        toolchain.window_backend_from_dist(str(tmp_path))
+
+
+def test_window_backend_from_dist_neither_header(tmp_path):
+    with pytest.raises(FileNotFoundError, match="No SDL headers"):
+        toolchain.window_backend_from_dist(str(tmp_path))
 
 
 class DownloadStream(io.StringIO):

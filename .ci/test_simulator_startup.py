@@ -332,6 +332,15 @@ def collect_simulator_diagnostics(diagnostics, status=None):
     atomic_json(directory / "collection.json", {"errors": errors})
 
 
+def hold_for_interaction(status, seconds, sleep=time.sleep):
+    """Keep the launched app open so a person can try the UI."""
+    if seconds <= 0:
+        return
+    status.set("hold {:.0f}s for interaction".format(seconds))
+    log("App is open for {:.0f}s; try the UI, then it will close".format(seconds))
+    sleep(seconds)
+
+
 def wait_for_result(filename, request, timeout, diagnostics,
                     clock=time.monotonic, sleep=time.sleep, status=None, watch=None):
     end = clock() + timeout
@@ -401,7 +410,8 @@ def execute(args, status=None):
         generated = ROOT / "startupsmoke-ios"
         require(not generated.exists(), "Preexisting startupsmoke-ios; move/remove your disposable project before rerunning")
         status.set("toolchain create")
-        run_command(toolchain_command() + ["create", "StartupSmoke", str(ROOT / "tests/test_startup")], diagnostics / "create.log")
+        app_dir = Path(getattr(args, "app_dir", ROOT / "tests/test_startup"))
+        run_command(toolchain_command() + ["create", "StartupSmoke", str(app_dir)], diagnostics / "create.log")
         derived = artifacts / "DerivedData"
         status.set("xcodebuild")
         run_command(["xcodebuild", "-project", str(generated / "startupsmoke.xcodeproj"),
@@ -441,6 +451,7 @@ def execute(args, status=None):
                                    diagnostics / "data-container.log")
         result_dir = Path(data_path.strip()) / "Documents/ci-smoke"
         result_dir.mkdir(parents=True, exist_ok=True)
+        remaining_hold = getattr(args, "hold_seconds", 0) or 0
         for case, trailing_args in CASES.items():
             case_dir = diagnostics / case
             case_dir.mkdir()
@@ -465,6 +476,8 @@ def execute(args, status=None):
                     watch=watch)
                 wait_for_result(result_dir / "result.json", request, args.result_timeout,
                                 case_dir, status=status, watch=watch)
+                hold_for_interaction(status, remaining_hold)
+                remaining_hold = 0
             finally:
                 if stop_console is not None:
                     stop_console()
@@ -520,11 +533,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--result-timeout", type=float, default=60)
     parser.add_argument("--artifacts", default="build/ci-startup")
+    parser.add_argument("--app-dir", default=str(ROOT / "tests/test_startup"),
+                        help="Python app directory passed to toolchain create")
+    parser.add_argument("--hold-seconds", type=float, default=0,
+                        help="After the first passing launch, keep the app open this long")
     parser.add_argument("--runtime-major", type=int, default=None,
                         help="Require an iPhone simulator on this iOS major version (e.g. 27)")
     args = parser.parse_args()
     if not math.isfinite(args.result_timeout) or args.result_timeout <= 0:
         parser.error("result timeout must be positive finite seconds")
+    if not math.isfinite(args.hold_seconds) or args.hold_seconds < 0:
+        parser.error("hold seconds must be finite and >= 0")
     if args.runtime_major is not None and args.runtime_major < 1:
         parser.error("runtime major must be a positive iOS major version")
     status = Status()

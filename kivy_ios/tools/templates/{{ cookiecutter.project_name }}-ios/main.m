@@ -2,17 +2,26 @@
 //  main.m
 //  {{ cookiecutter.project_name }}
 //
+// Window provider owns UIScene. sdl3: SDL_RunApp + SDLUIKitSceneDelegate.
+// sdl2: unchanged (no scene in this template; follow-up in the SDL2 window provider).
+//
 
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #include "Python.h"
+{% if cookiecutter.window_backend == "sdl3" %}
+#define SDL_MAIN_HANDLED
+#include "{{ cookiecutter.dist_dir }}/include/common/sdl3/SDL3/SDL.h"
+#include "{{ cookiecutter.dist_dir }}/include/common/sdl3/SDL3/SDL_main.h"
+{% else %}
 #include "{{ cookiecutter.dist_dir }}/include/common/sdl2/SDL_main.h"
+{% endif %}
 #include <dlfcn.h>
 
 void export_orientation();
 void load_custom_builtin_importer();
 
-int main(int argc, char *argv[]) {
+static int kivy_main(int argc, char *argv[]) {
     int ret = 0;
 
     NSAutoreleasePool * pool = [[NSAutoreleasePool alloc] init];
@@ -33,14 +42,17 @@ int main(int argc, char *argv[]) {
 
     // Kivy environment to prefer some implementation on iOS platform
     putenv("KIVY_BUILD=ios");
+{% if cookiecutter.window_backend == "sdl3" %}
+    putenv("KIVY_WINDOW=sdl3");
+    putenv("KIVY_IMAGE=imageio,tex,sdl3");
+    putenv("KIVY_AUDIO=avplayer");
+    putenv("KIVY_GL_BACKEND=angle");
+{% else %}
     putenv("KIVY_WINDOW=sdl2");
     putenv("KIVY_IMAGE=imageio,tex,gif,sdl2");
     putenv("KIVY_AUDIO=sdl2");
     putenv("KIVY_GL_BACKEND=sdl2");
-
-    // WIP_ Will move to angle and sdl3 as default in the future
-    // Set KIVY_GL_BACKEND=angle if building for kivy==master branch
-    // putenv("KIVY_GL_BACKEND=angle");
+{% endif %}
 
     // IOS_IS_WINDOWED=True disables fullscreen and then statusbar is shown
     putenv("IOS_IS_WINDOWED=False");
@@ -101,6 +113,14 @@ int main(int argc, char *argv[]) {
     // Look like the app still runs even when we left here.
     exit(ret);
     return ret;
+}
+
+int main(int argc, char *argv[]) {
+{% if cookiecutter.window_backend == "sdl3" %}
+    return SDL_RunApp(argc, argv, kivy_main, NULL);
+{% else %}
+    return kivy_main(argc, argv);
+{% endif %}
 }
 
 // This method reads the available orientations from the Info.plist file and

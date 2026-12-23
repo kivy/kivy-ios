@@ -362,6 +362,22 @@ def test_malformed_transport_fails(tmp_path, valid_result, document, reason):
     assert clock.now == 0
 
 
+def test_hold_for_interaction_skips_nonpositive():
+    slept = []
+    status = smoke.Status(clock=lambda: 0)
+    smoke.hold_for_interaction(status, 0, sleep=slept.append)
+    smoke.hold_for_interaction(status, -1, sleep=slept.append)
+    assert slept == []
+
+
+def test_hold_for_interaction_sleeps_once():
+    slept = []
+    status = smoke.Status(clock=lambda: 0)
+    smoke.hold_for_interaction(status, 120, sleep=slept.append)
+    assert slept == [120]
+    assert status.line().endswith("hold 120s for interaction (0s this step)")
+
+
 def test_fresh_result_replaces_stale(tmp_path, valid_result):
     result, request = valid_result
     filename = tmp_path / "result.json"
