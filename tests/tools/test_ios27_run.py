@@ -24,6 +24,15 @@ def test_find_kivy_showcase_missing(tmp_path):
         ios27.find_kivy_showcase(tmp_path)
 
 
+def test_install_showcase_python_deps_uses_toolchain_pip3():
+    calls = []
+    ios27.install_showcase_python_deps(
+        ["python3", "toolchain.py"], run=lambda args: calls.append(args))
+    assert calls == [[
+        "python3", "toolchain.py", "pip3", "install", "pygments", "docutils",
+    ]]
+
+
 def test_stage_showcase_uses_probe_as_main(tmp_path):
     src = tmp_path / "showcase"
     (src / "data/screens").mkdir(parents=True)

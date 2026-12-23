@@ -26,9 +26,6 @@ class KivyRecipe(CythonRecipe):
         "requests",
         "urllib3",
         "filetype",
-        # CodeInput / KivyLexer and RstDocument
-        "pygments",
-        "docutils",
     ]
     _base_pbx_frameworks = [
         "Accelerate",

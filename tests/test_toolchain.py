@@ -172,11 +172,11 @@ def test_kivy_recipe_installs_packaging_on_hostpython():
     assert "setuptools==84.2.1" not in CythonRecipe.hostpython_prerequisites
 
 
-def test_kivy_recipe_python_depends_include_codeinput_and_rst():
+def test_kivy_recipe_python_depends_omit_showcase_extras():
     from kivy_ios.recipes.kivy import recipe
 
-    assert "pygments" in recipe.python_depends
-    assert "docutils" in recipe.python_depends
+    assert "pygments" not in recipe.python_depends
+    assert "docutils" not in recipe.python_depends
 
 
 def test_kivy_recipe_links_libcxx():

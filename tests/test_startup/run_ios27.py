@@ -7,16 +7,20 @@ From the repository root, after `toolchain build python3 kivy`:
 
 Packages Kivy's examples/demo/showcase, launches it, and keeps it open for
 two minutes so you can try the UI before the runner closes the app.
+The runner `toolchain pip3 install`s pygments and docutils into the iOS dist
+so CodeInput / RstDocument work; they are not Kivy recipe depends.
 """
 import importlib.util
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 
 
 ROOT = Path(__file__).resolve().parents[2]
 SHOWCASE_GLOB = "build/kivy/*/kivy-*/examples/demo/showcase"
 PROBE_MAIN = Path(__file__).resolve().parent / "main.py"
+SHOWCASE_PYTHON_DEPS = ["pygments", "docutils"]
 
 
 def find_kivy_showcase(root):
@@ -41,6 +45,11 @@ def _has_flag(name):
     return name in sys.argv or any(arg.startswith(name + "=") for arg in sys.argv)
 
 
+def install_showcase_python_deps(toolchain_cmd, run=subprocess.check_call):
+    """Install pure-python showcase extras into the iOS dist, not hostpython."""
+    run(list(toolchain_cmd) + ["pip3", "install"] + SHOWCASE_PYTHON_DEPS)
+
+
 if __name__ == "__main__":
     spec = importlib.util.spec_from_file_location(
         "simulator_startup", ROOT / ".ci/test_simulator_startup.py")
@@ -49,6 +58,7 @@ if __name__ == "__main__":
 
     if "-h" in sys.argv or "--help" in sys.argv:
         sys.exit(smoke.main())
+    install_showcase_python_deps(smoke.toolchain_command())
     if not _has_flag("--runtime-major"):
         sys.argv[1:1] = ["--runtime-major", "27"]
     if not _has_flag("--artifacts"):

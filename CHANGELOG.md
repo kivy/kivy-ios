@@ -10,9 +10,6 @@
   projects no longer pick it up from `sdl2_mixer`.
 - Bump SDL3_mixer to 3.2.6 so Kivy 3's `audio_sdl3` can use the `MIX_*` API
   instead of the SDL2-era `Mix_*` names from the previous git snapshot.
-- The Kivy recipe installs `pygments` and `docutils` into the iOS dist
-  (`python_depends`) so CodeInput and RstDocument work without a manual
-  `toolchain pip3`.
 - Install `packaging` and `setuptools==84.2.1` on hostpython when building the
   Kivy recipe, so `toolchain build kivy==master` can run Kivy 3's `setup.py`
   (PEP 639 `license = "MIT"`) without a manual pip into `dist/hostpython3`.

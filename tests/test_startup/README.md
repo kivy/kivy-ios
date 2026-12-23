@@ -13,9 +13,10 @@ python3 tests/test_startup/run_ios27.py
 `run_ios27.py` uses `toolchain` when it is on `PATH`, otherwise `python3 toolchain.py` from this checkout.
 
 This packages Kivy's `examples/demo/showcase` from the built kivy recipe
-(the same Clock/window probe as CI, plus the showcase UI). The Kivy recipe
-installs `pygments` and `docutils` (`python_depends`) so CodeInput and
-RstDocument work. After the first launch passes, the app stays open for
+(the same Clock/window probe as CI, plus the showcase UI). The runner
+installs `pygments` and `docutils` with `toolchain pip3` so CodeInput and
+RstDocument work; they are not Kivy recipe depends. After the first launch
+passes, the app stays open for
 **two minutes** so you can try the UI; then the runner closes it and runs
 the second launch (`-NSDocumentRevisionsDebugMode YES`). Pass
 `--hold-seconds 0` to skip the pause. Artifacts go to `build/ios27-startup/`.
