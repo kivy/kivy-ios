@@ -2,11 +2,11 @@ import os
 
 import sh
 
-from kivy_ios.toolchain import Recipe, shprint
+from kivy_ios.toolchain import Recipe, shprint, xcodebuild
 
 
 class LibSDL3Recipe(Recipe):
-    version = "3.2.22"
+    version = "3.4.20"
     embed_xcframeworks = ["SDL3"]
     url = "https://github.com/libsdl-org/SDL/releases/download/release-{version}/SDL3-{version}.tar.gz"
     include_dir = "include"
@@ -37,8 +37,8 @@ class LibSDL3Recipe(Recipe):
         else:
             destination = "generic/platform=iOS"
 
-        shprint(
-            sh.xcodebuild, "archive",
+        xcodebuild(
+            "archive",
             "-scheme", "SDL3",
             "-project", "Xcode/SDL/SDL.xcodeproj",
             "-archivePath", f"Xcode/SDL/build/Release-{plat.sdk}",

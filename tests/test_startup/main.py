@@ -1,9 +1,14 @@
-"""Generated-app startup probe; success requires a running Kivy Clock callback."""
+"""Generated-app startup probe; success requires a running Kivy Clock callback.
+
+If showcase.py is next to this file (Kivy's examples/demo/showcase main), the
+app is that demo and stays open after pass so a person can try the UI.
+"""
 import sys
 
 original_argv = list(sys.argv)
 
 # Capture native argv before any other imports can inspect it.
+import importlib.util  # noqa: E402
 import json  # noqa: E402
 import math  # noqa: E402
 import os  # noqa: E402
@@ -74,14 +79,8 @@ try:
     from kivy.core.window import Window
     from kivy.uix.widget import Widget
 
-    class StartupSmokeApp(App):
-        def build(self):
-            return Widget()
-
-        def on_start(self):
-            Clock.schedule_once(self.report_event_loop, 0)
-
-        def report_event_loop(self, dt):
+    def report_event_loop(app, stop_after):
+        def _report(dt):
             try:
                 payload["stage"] = "kivy-event-loop"
                 if Window is None or type(Window).__name__ != "WindowSDL":
@@ -93,12 +92,41 @@ try:
                 write_result()
             except BaseException:
                 report_failure()
-            finally:
-                self.stop()
+                app.stop()
+            else:
+                if stop_after:
+                    app.stop()
+        return _report
+
+    # toolchain create compileall -b leaves showcase.pyc, not showcase.py.
+    parent = Path(__file__).resolve().parent
+    showcase_path = next(
+        (parent / name for name in ("showcase.py", "showcase.pyc")
+         if (parent / name).is_file()),
+        None)
+    if showcase_path is not None:
+        spec = importlib.util.spec_from_file_location("kivy_showcase", showcase_path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        class ShowcaseApp(module.ShowcaseApp):
+            def on_start(self):
+                Clock.schedule_once(report_event_loop(self, False), 0)
+
+        app = ShowcaseApp()
+    else:
+        class StartupSmokeApp(App):
+            def build(self):
+                return Widget()
+
+            def on_start(self):
+                Clock.schedule_once(report_event_loop(self, True), 0)
+
+        app = StartupSmokeApp()
 
     payload["stage"] = "kivy-run"
     write_result()
-    StartupSmokeApp().run()
+    app.run()
     if payload["status"] == "running":
         raise RuntimeError("App returned without event-loop completion")
 except BaseException:

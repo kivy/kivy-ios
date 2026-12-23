@@ -1,10 +1,37 @@
 # Release simulator startup smoke
 
+## Local iOS 27 package-and-launch
+
+Run from the repository root on an **Apple Silicon Mac** with active Xcode,
+built recipes, and an **iOS 27.x iPhone simulator** installed:
+
+```bash
+python3 toolchain.py build python3 kivy
+python3 tests/test_startup/run_ios27.py
+```
+
+`run_ios27.py` uses `toolchain` when it is on `PATH`, otherwise `python3 toolchain.py` from this checkout.
+
+This packages Kivy's `examples/demo/showcase` from the built kivy recipe
+(the same Clock/window probe as CI, plus the showcase UI). The runner
+installs `pygments` and `docutils` with `toolchain pip3` so CodeInput and
+RstDocument work; they are not Kivy recipe depends. After the first launch
+passes, the app stays open for
+**two minutes** so you can try the UI; then the runner closes it and runs
+the second launch (`-NSDocumentRevisionsDebugMode YES`). Pass
+`--hold-seconds 0` to skip the pause. Artifacts go to `build/ios27-startup/`.
+A UIScene lifecycle crash at launch fails the test. Progress prints on the
+console (stdout): a worker thread runs the smoke steps, the main thread
+prints a status heartbeat, `simctl launch --console` tees the app's terminal
+output as `console:` lines, and unified logs (NSLog) appear as `app:` lines.
+
+## CI / newest-runtime smoke
+
 Run from the repository root on an **Apple Silicon Mac** with active Xcode
 and an available iPhone simulator. Build the recipes from your checkout first:
 
 ```bash
-toolchain build python3 kivy
+python3 toolchain.py build python3 kivy
 python3 .ci/test_simulator_startup.py --result-timeout 60 --artifacts build/ci-startup
 ```
 
@@ -21,7 +48,8 @@ from the event loop passes; a launch PID or bootstrap result is not enough.
 
 ## When it fails
 
-Look in `build/ci-startup/diagnostics/` for:
+Look in `build/ios27-startup/diagnostics/` (local iOS 27 run) or
+`build/ci-startup/diagnostics/` for:
 
 - `build.log`, Xcode/SDK logs, device inventories and `selected.json`.
 - `ordinary/` and `native-option/`: launch logs, stdout/stderr, requests and results.
@@ -30,8 +58,12 @@ Look in `build/ci-startup/diagnostics/` for:
   service logs and a fresh device inventory, captured before cleanup on failure.
   `collection.json` records errors collecting these best-effort diagnostics.
 
-Native startup can fail before writing JSON; check the case's stderr and launch
-log. Release Kivy logs may be suppressed, so result files determine success.
+Native startup can fail before writing JSON; watch the console for `console:`
+and `app:` lines, and check `console.log` / `unified.log` in the case
+directory. A UIScene launch abort or `simctl --console` exit fails immediately
+instead of waiting for the result timeout. Release Kivy console logging is off
+(`KIVY_NO_CONSOLELOG`); NSLog still appears in unified logging. A matching
+event-loop result file is still required to pass.
 Xcode diagnostics are also kept in `build/ci-startup/build.xcresult/`.
 
 Each result wait defaults to 60 seconds. Commands have fixed limits: 30 seconds

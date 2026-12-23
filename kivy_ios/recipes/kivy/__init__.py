@@ -33,7 +33,16 @@ class KivyRecipe(CythonRecipe):
         "CoreVideo",
         "AVFoundation",
     ]
+    # Kivy 3's camera/video/imageio/ANGLE providers are C++. SDL2 apps used
+    # to get libc++ transitively from sdl2_mixer; SDL3_mixer does not.
+    pbx_libraries = ["libc++"]
     pre_build_ext = True
+    # Kivy 3 setup.py imports packaging on hostpython (not the iOS target).
+    # setuptools>=77 accepts PEP 639 license = "MIT" in pyproject.toml.
+    hostpython_prerequisites = CythonRecipe.hostpython_prerequisites + [
+        "packaging",
+        "setuptools==84.2.1",
+    ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

@@ -2,11 +2,11 @@ import os
 
 import sh
 
-from kivy_ios.toolchain import Recipe, shprint
+from kivy_ios.toolchain import Recipe, shprint, xcodebuild
 
 
 class LibSDL3ImageRecipe(Recipe):
-    version = "3.2.4"
+    version = "3.4.0"
     embed_xcframeworks = ["SDL3_image"]
     url = "https://github.com/libsdl-org/SDL_image/releases/download/release-{version}/SDL3_image-{version}.tar.gz"
     include_dir = "include"
@@ -25,8 +25,8 @@ class LibSDL3ImageRecipe(Recipe):
         else:
             destination = "generic/platform=iOS"
 
-        shprint(
-            sh.xcodebuild, "archive",
+        xcodebuild(
+            "archive",
             "-scheme", "SDL3_image",
             "-project", "Xcode/SDL_image.xcodeproj",
             "-archivePath", f"Xcode/build/Release-{plat.sdk}",

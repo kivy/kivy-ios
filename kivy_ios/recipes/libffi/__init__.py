@@ -1,4 +1,4 @@
-from kivy_ios.toolchain import Recipe, shprint
+from kivy_ios.toolchain import Recipe, ios_deployment_target, shprint, xcodebuild
 import sh
 
 
@@ -15,10 +15,15 @@ class LibffiRecipe(Recipe):
             return
         self.apply_patch("enable-tramp-build.patch")
         self.apply_patch("disable-armv7-xcodeproj.patch")
+        target = ios_deployment_target()
         shprint(sh.sed,
                 "-i.bak",
-                "s/-miphoneos-version-min=7.0/-miphoneos-version-min=9.0/g",
+                "s/-miphoneos-version-min=7.0/-miphoneos-version-min={}/g".format(target),
                 "generate-darwin-source-and-headers.py")
+        shprint(sh.sed,
+                "-i.bak",
+                "s/IPHONEOS_DEPLOYMENT_TARGET = 8.0/IPHONEOS_DEPLOYMENT_TARGET = {}/g".format(target),
+                "libffi.xcodeproj/project.pbxproj")
         shprint(sh.sed,
                 "-i.bak",
                 "s/build_target(ios_device_armv7_platform, platform_headers)/print('skipping armv7')/g",
@@ -36,13 +41,13 @@ class LibffiRecipe(Recipe):
     def build_platform(self, plat):
         python3 = sh.Command("python3")
         shprint(python3, "generate-darwin-source-and-headers.py", "--only-ios")
-        shprint(sh.xcodebuild, self.ctx.concurrent_xcodebuild,
-                "ONLY_ACTIVE_ARCH=NO",
-                "ARCHS={}".format(plat.arch),
-                "-sdk", plat.sdk,
-                "-project", "libffi.xcodeproj",
-                "-target", "libffi-iOS",
-                "-configuration", "Release")
+        xcodebuild(self.ctx.concurrent_xcodebuild,
+                   "ONLY_ACTIVE_ARCH=NO",
+                   "ARCHS={}".format(plat.arch),
+                   "-sdk", plat.sdk,
+                   "-project", "libffi.xcodeproj",
+                   "-target", "libffi-iOS",
+                   "-configuration", "Release")
 
 
 recipe = LibffiRecipe()

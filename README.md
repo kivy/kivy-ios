@@ -108,6 +108,13 @@ You can build recipes at the same time by adding them as parameters:
 
     $ toolchain build python3 openssl kivy
 
+Recipe `xcodebuild` and compiler min-version flags default to iOS 15.0
+(required by Xcode 27). Override with Apple's environment variable:
+
+    $ IPHONEOS_DEPLOYMENT_TARGET=16.0 toolchain build python3 kivy
+
+`toolchain create` writes the same value into the generated Xcode project.
+
 Recipe builds can be removed via the clean command e.g.:
 
     $ toolchain clean openssl

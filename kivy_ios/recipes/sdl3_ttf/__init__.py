@@ -2,7 +2,7 @@ import os
 
 import sh
 
-from kivy_ios.toolchain import Recipe, shprint
+from kivy_ios.toolchain import Recipe, shprint, xcodebuild
 
 
 class LibSDL3TTFRecipe(Recipe):
@@ -26,8 +26,8 @@ class LibSDL3TTFRecipe(Recipe):
         else:
             destination = "generic/platform=iOS"
 
-        shprint(
-            sh.xcodebuild, "archive",
+        xcodebuild(
+            "archive",
             "-scheme", "SDL3_ttf",
             "-project", "Xcode/SDL_ttf.xcodeproj",
             "-archivePath", f"Xcode/build/Release-{plat.sdk}",

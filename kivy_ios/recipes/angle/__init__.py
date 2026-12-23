@@ -15,7 +15,7 @@ class ANGLERecipe(Recipe):
     version = "chromium-7151_rev1"
     url = "https://github.com/kivy/angle-builder/releases/download/{version}/angle-iphoneall-universal.tar.gz"
     include_dir = ["include"]
-    libraries = ["libEGL.a", "libGLESv2.a"]
+    embed_xcframeworks = ["libEGL", "libGLESv2"]
 
     @property
     def platforms_to_build(self):
